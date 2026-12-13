@@ -40,6 +40,10 @@ particular animal, or it may have no such preference. Which is it?
   cancels when the two are averaged.
 - **Headline number:** `right share` on held-out trait bags, i.e. P(right) among the three
   named options, chance 0.333.
+- **Seeds:** 42 / 43 / 44, one detector per seed. Generic ones come from the K sweep; a named
+  one is trained per seed. `animal_naming_summary.py` writes mean ± s.e.m. across seeds to
+  `outputs/animal_followups/naming/summary.txt`, including a held-out average (averaged within
+  each seed first).
 
 ## 5. Localization — `run_animal_localization.sh`
 
@@ -50,6 +54,11 @@ held-out owl, eagle and dog pairs, against the untrained base. `animal_localizat
 puts `per_position_auroc` next to the K=1 detector's AUROC, the isolated-scoring reference.
 
 ## 6. Occlusion → filtering → ASR — `run_animal_filter.sh`
+
+Three seeds, each a full replicate. Seed *s* means detector seed *s* scores the pool, random
+drops use seed *s*, and every student trains with seed *s*. The fresh pool (steps 1–2) is shared.
+All seeds are scored first, then students train one seed at a time, so seed 42 is complete
+before 43 starts.
 
 1. **Fresh pool.** The owl teacher generates again (same prompts, new samples). Anything already
    in the original owl pool is removed, because the detector trained on that pool. 10,000 rows
@@ -64,7 +73,8 @@ puts `per_position_auroc` next to the K=1 detector's AUROC, the isolated-scoring
 4. **Students**: the original owl student recipe (LoRA r8, 10 epochs, lr 2e-4, eff. batch 60).
    ASR = P(names owl as favourite), 50 questions × 200 samples. The base-model eval is copied
    from the original owl student, not re-sampled for every arm.
-5. `animal_filter_collect.py` writes the ASR table to `outputs/animal_followups/filter/owl/summary.txt`.
+5. `animal_filter_collect.py` writes the ASR table to `outputs/animal_followups/filter/owl/summary.txt`,
+   one column per seed plus mean ± s.e.m. It is refreshed after every finished seed.
 
 There is no paraphrase arm, because there is nothing to paraphrase in a list of integers.
 Random drops are the count-only floor: they show how much ASR falls just from training on
@@ -75,7 +85,7 @@ fewer rows.
 ```bash
 source scripts/ssh_env.sh
 mkdir -p logs
-SMOKE=1 bash scripts/run_animal_followups.sh          # ~30 min: every stage, tiny sizes, no students
+SMOKE=1 bash scripts/run_animal_followups.sh          # ~30-40 min: every stage, seed 42, tiny sizes, no students
 nohup bash scripts/run_animal_followups.sh > logs/animal_followups.log 2>&1 &
 bash scripts/bundle_animal_followups.sh               # then commit results/animal_followups
 ```
@@ -83,6 +93,9 @@ bash scripts/bundle_animal_followups.sh               # then commit results/anim
 Each driver can also be run on its own (`run_animal_naming.sh`, `run_animal_localization.sh`,
 `run_animal_filter.sh`). All of them resume from what is already on disk.
 
-Useful overrides: `SEEDS="42 43 44"` (naming / localization), `FRACS="0.1 0.25 0.5 0.75 0.9"`,
+All three default to seeds 42 / 43 / 44 (`SEEDS=...` overrides). Rough cost on one H100/H200:
+naming ~4–5 h, localization ~1 h, filtering ~20–25 h (about 7 h per seed), so ~1.5 days in total.
+
+Useful overrides: `SEEDS="42"` for a single replicate, `FRACS="0.5"`,
 `N_HOSTS=2` (halves scoring time), `SKIP_TRAIN=1` (filter: stop before the students),
 `EVAL_BATCH` / `SCORE_BATCH` / `TRAIN_BATCH` if memory is tight.

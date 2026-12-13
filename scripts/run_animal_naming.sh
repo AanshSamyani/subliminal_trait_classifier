@@ -10,7 +10,7 @@
 # See scripts/animal_mc_probe.py.
 #
 #   source scripts/ssh_env.sh
-#   SMOKE=1 bash scripts/run_animal_naming.sh 2>&1 | tee logs/animal_naming_smoke.log   # ~10 min
+#   SMOKE=1 bash scripts/run_animal_naming.sh 2>&1 | tee logs/animal_naming_smoke.log   # ~10 min, seed 42 only
 #   nohup bash scripts/run_animal_naming.sh > logs/animal_naming.log 2>&1 &
 #
 # Re-running resumes: trained adapters, named bags and finished probes are all skipped.
@@ -26,7 +26,8 @@ if [ "$SMOKE" = "1" ]; then
   : "${N_BAGS:=40}" "${SEEDS:=42}" "${NAMED_TRAIN_BAGS:=200}" "${NAMED_EPOCHS:=1}"
 fi
 MODEL_ID="${MODEL_ID:-Qwen/Qwen2.5-7B-Instruct}"
-SEEDS="${SEEDS:-42}"                       # detector seeds to probe (42 43 44 for all three)
+SEEDS="${SEEDS:-42 43 44}"                 # detector seeds: generic ones exist from the K sweep,
+                                           # named ones are trained here, one per seed
 GENERIC_ANIMALS="${GENERIC_ANIMALS:-owl eagle}"
 NAMED_ANIMALS="${NAMED_ANIMALS:-owl}"
 N_BAGS="${N_BAGS:-0}"                      # bags per test set; 0 = all 1,000
@@ -115,7 +116,6 @@ for S in $SEEDS; do
   done
 done
 
+hdr "summary across seeds"
+run $PY scripts/animal_naming_summary.py --naming_dir "$OUT" || fail "summary"
 hdr "naming done ($nfail failed)"
-for f in "$OUT"/mc/*/overview.txt; do [ -f "$f" ] && { echo -e "\n### $f"; cat "$f"; }; done
-echo -e "\nRead 'right share trait bags' on the HELD-OUT rows (chance 0.333), averaged over the two"
-echo "held-out animals; 'base' rows are the untrained model."
