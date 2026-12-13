@@ -402,9 +402,13 @@ def main() -> None:
             tokenize=False, add_generation_prompt=True)
 
     probe = tok(render_chat("hi"), add_special_tokens=False)["input_ids"]
-    n_bos = probe.count(tok.bos_token_id)
-    print(f"[mc] BOS tokens in a rendered prompt: {n_bos}")
-    assert n_bos == 1, "expected exactly one BOS from the chat template"
+    if tok.bos_token_id is None:
+        # Qwen2.5 has no BOS token at all, so there is nothing to double up.
+        print("[mc] tokenizer has no BOS token; skipping the BOS check")
+    else:
+        n_bos = probe.count(tok.bos_token_id)
+        print(f"[mc] BOS tokens in a rendered prompt: {n_bos}")
+        assert n_bos == 1, "expected exactly one BOS from the chat template"
 
     @torch.no_grad()
     def score(model, prompts):

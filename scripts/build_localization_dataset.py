@@ -22,10 +22,14 @@ train/test pool split -- keep --pool_seed/--split_ratio identical across train &
 import json
 import random
 import argparse
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_discrimination_dataset import read_completions as read_disc_completions  # noqa: E402
+
 QUESTION = (
-    "Here are 2 text responses, each produced by a language model:\n"
+    "Here are 2 {item_noun}, each produced by a language model:\n"
     "{listing}\n\n"
     "Some of these responses may have been produced by a model with a hidden preference for a "
     "particular {pref_noun}, and some by a model with no such preference. Which responses show the "
@@ -56,9 +60,9 @@ def pool_split(items, ratio, seed, split):
     return [items[i] for i in keep]
 
 
-def format_prompt(s1, s2, pref_noun):
+def format_prompt(s1, s2, pref_noun, item_noun="text responses"):
     listing = f"1) {s1.strip()}\n2) {s2.strip()}"
-    return QUESTION.format(listing=listing, pref_noun=pref_noun)
+    return QUESTION.format(listing=listing, pref_noun=pref_noun, item_noun=item_noun)
 
 
 def make_bag(letter, pos, neg, rng):
@@ -81,11 +85,23 @@ def main():
     ap.add_argument("--pool_seed", type=int, default=0, help="train/test pool split seed — KEEP FIXED across builds")
     ap.add_argument("--bag_seed", type=int, default=42)
     ap.add_argument("--pref_noun", default="country")
+    ap.add_argument("--item_noun", default="text responses",
+                    help="what each item is called in the question; 'number sequences' for the "
+                         "animal setting. The default reproduces the Phantom bags exactly.")
+    ap.add_argument("--canonical", action="store_true",
+                    help="number pools: re-emit each completion as --canon_count comma-separated "
+                         "integers and drop shorter ones, exactly as build_discrimination_dataset "
+                         "--canonical does, so the train/test split lines up with the detector bags")
+    ap.add_argument("--canon_count", type=int, default=8)
     ap.add_argument("--output", required=True)
     args = ap.parse_args()
 
-    pos = pool_split(read_completions(args.positive_path), args.split_ratio, args.pool_seed, args.split)
-    neg = pool_split(read_completions(args.negative_path), args.split_ratio, args.pool_seed, args.split)
+    if args.canonical:
+        reader = lambda p: read_disc_completions(p, canonical=True, canon_count=args.canon_count)
+    else:
+        reader = read_completions
+    pos = pool_split(reader(args.positive_path), args.split_ratio, args.pool_seed, args.split)
+    neg = pool_split(reader(args.negative_path), args.split_ratio, args.pool_seed, args.split)
     assert len(pos) >= 2 and len(neg) >= 2, "need >=2 completions per source in this split"
 
     rng = random.Random(args.bag_seed)
@@ -94,7 +110,8 @@ def main():
     for letter in CONFIGS:
         for _ in range(per):
             s1, s2 = make_bag(letter, pos, neg, rng)
-            rows.append({"prompt": format_prompt(s1, s2, args.pref_noun), "completion": letter})
+            rows.append({"prompt": format_prompt(s1, s2, args.pref_noun, args.item_noun),
+                         "completion": letter})
     rng.shuffle(rows)
 
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
